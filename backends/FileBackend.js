@@ -9,12 +9,27 @@ class FileBackend extends AbstractStorageBackend {
   }
 
   async saveIndex(idx, filename) {
-    require('fs').writeFileSync('./migration', idx);
+    const fs = require('node:fs');
+    const temporary = './migration.' + require('node:crypto').randomUUID();
+    try {
+      fs.writeFileSync(temporary, String(idx), { flag: 'wx' });
+      fs.renameSync(temporary, './migration');
+    } finally {
+      fs.rmSync(temporary, { force: true });
+    }
   }
 
   async loadIndex() {
-    if (!require('fs').existsSync('./migration')) require('fs').writeFileSync('./migration', 0);
-    return parseInt(require('fs').readFileSync('./migration'), 10)
+    const fs = require('node:fs');
+    try {
+      const raw = fs.readFileSync('./migration', 'utf8').trim();
+      const index = Number(raw);
+      if (!/^\d+$/.test(raw) || !Number.isSafeInteger(index)) throw Error('Invalid migration index');
+      return index;
+    } catch (error) {
+      if (error.code === 'ENOENT') return 0;
+      throw error;
+    }
   }
 }
 

@@ -1,4 +1,3 @@
-const moment = require('moment');
 const FileBackend = require(`${__dirname}/backends/FileBackend.js`);
 const AbstractStorageBackend = require(`${__dirname}/backends/AbstractStorageBackend.js`);
 
@@ -33,7 +32,7 @@ class MigrateService {
     // check storage value
     if (!this.storage) {
       throw Error("Please define a storage");
-    } else if (!this.storage instanceof AbstractStorageBackend) {
+    } else if (!(this.storage instanceof AbstractStorageBackend)) {
       throw Error("Storage must inherit AbstractStorageBackend");
     } else if (this.storage.saveIndex.constructor.name !== "AsyncFunction") {
       throw Error("Storage's saveIndex must be async");
@@ -88,29 +87,28 @@ class MigrateService {
   async create() {
 
     this.check()
-    const time = moment.utc().format("YYYYMMDD-HHmmss");
-    const filePath = process.argv[3] ? `${this.appdir}/res/migrate/${time}-${process.argv[3]}.js` : `${this.appdir}/res/migrate/${time}.js`;
-    require('fs').writeFileSync(filePath, `
-
-class Migration {
-
+    const time = new Date().toISOString().slice(0, 19).replace(/[-:]/g, '').replace('T', '-');
+    const name = process.argv[3] || time;
+    if (!/^[a-zA-Z0-9_-]+$/.test(name)) throw Error('Invalid migration name');
+    const path = require('node:path');
+    const fs = require('node:fs');
+    const directory = path.join(this.appdir, 'res', 'migrate');
+    const filePath = path.join(directory, process.argv[3] ? `${time}-${name}.js` : `${time}.js`);
+    fs.mkdirSync(directory, { recursive: true });
+    fs.writeFileSync(filePath, `class Migration {
   constructor({migrate}) {
-    this.name = "${process.argv[3]}";
-    this.fileName = require('path').basename(__filename);
+    this.name = ${JSON.stringify(name)};
+    this.fileName = require('node:path').basename(__filename);
     migrate.use(this);
   }
 
-  async down() {
-    console.log("migrate down ${filePath}")
-    this.hh()
-  }
+  async up() {}
 
-  async up() {
-    console.log("migrate up ${filePath}")
-  }
+  async down() {}
 }
 
-module.exports = Migration;`);
+module.exports = Migration;
+`, { flag: 'wx' });
     this.logger.info(`new migration created @${filePath}`)
   }
 
@@ -121,7 +119,7 @@ module.exports = Migration;`);
   async list() {
 
     this.check()
-    const migrations = this.migrations;
+    const migrations = [...this.migrations].sort((a, b) => String(a.fileName).localeCompare(String(b.fileName)));
     let idx = 0;
 
     let curStep = await this.getCurentIndex();
@@ -139,7 +137,7 @@ module.exports = Migration;`);
   async up() {
 
     this.check()
-    const migrations = this.migrations;
+    const migrations = [...this.migrations].sort((a, b) => String(a.fileName).localeCompare(String(b.fileName)));
 
     let idx = 0;
     let curStep = await this.getCurentIndex();
@@ -173,7 +171,7 @@ module.exports = Migration;`);
   async down() {
 
     this.check()
-    const migrations = this.migrations;
+    const migrations = [...this.migrations].sort((a, b) => String(a.fileName).localeCompare(String(b.fileName)));
 
     let curStep = await this.getCurentIndex();
     let idx = curStep>0?curStep-1:0
@@ -203,35 +201,15 @@ module.exports = Migration;`);
   /**
    * Start all queue workers
    */
-  run() {
-    if (process.argv.length >= 3) {
-      if (process.argv[2].toLowerCase() === 'up') {
-        this.up()
-        .then()
-        .catch(err => {
-          this.logger.error(`Migrate ls failed: ${err.message}`)
-        })
-      } else if (process.argv[2].toLowerCase() === 'down') {
-        this.down()
-        .then()
-        .catch(err => {
-          this.logger.error(`Migrate down failed: ${err.message}`)
-        })
-      } else if (process.argv[2].toLowerCase() === 'ls') {
-        this.list()
-        .then()
-        .catch(err => {
-          this.logger.error(`Migrate up failed: ${err.message}`)
-        })
-      } else if (process.argv[2].toLowerCase() === 'new') {
-        this.create()
-        .then()
-        .catch(err => {
-          this.logger.error(`Migrate new failed: ${err.message}`)
-        })
-      } else {
-        this.logger.error(`Unknown command: ${process.argv[2]}`)
-      }
+  async run() {
+    const command = process.argv[2]?.toLowerCase();
+    const actions = { up: () => this.up(), down: () => this.down(), ls: () => this.list(), new: () => this.create() };
+    try {
+      if (!Object.hasOwn(actions, command)) throw Error(`Unknown migration command: ${command}`);
+      await actions[command]();
+    } catch (error) {
+      this.logger.error(`Migration failed: ${error.message}`);
+      process.exitCode = 1;
     }
   }
 
