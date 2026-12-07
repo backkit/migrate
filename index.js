@@ -88,27 +88,27 @@ class MigrateService {
 
     this.check()
     const time = new Date().toISOString().slice(0, 19).replace(/[-:]/g, '').replace('T', '-');
-    const filePath = process.argv[3] ? `${this.appdir}/res/migrate/${time}-${process.argv[3]}.js` : `${this.appdir}/res/migrate/${time}.js`;
-    require('fs').writeFileSync(filePath, `
-
-class Migration {
-
+    const name = process.argv[3] || time;
+    if (!/^[a-zA-Z0-9_-]+$/.test(name)) throw Error('Invalid migration name');
+    const path = require('node:path');
+    const fs = require('node:fs');
+    const directory = path.join(this.appdir, 'res', 'migrate');
+    const filePath = path.join(directory, process.argv[3] ? `${time}-${name}.js` : `${time}.js`);
+    fs.mkdirSync(directory, { recursive: true });
+    fs.writeFileSync(filePath, `class Migration {
   constructor({migrate}) {
-    this.name = "${process.argv[3]}";
-    this.fileName = require('path').basename(__filename);
+    this.name = ${JSON.stringify(name)};
+    this.fileName = require('node:path').basename(__filename);
     migrate.use(this);
   }
 
-  async down() {
-    console.log("migrate down ${filePath}")
-  }
+  async up() {}
 
-  async up() {
-    console.log("migrate up ${filePath}")
-  }
+  async down() {}
 }
 
-module.exports = Migration;`);
+module.exports = Migration;
+`, { flag: 'wx' });
     this.logger.info(`new migration created @${filePath}`)
   }
 
